@@ -16,7 +16,7 @@ STRATEGY_RULE = r"""
 1. **Score.** Each stock's momentum is its return over the past 12 months, skipping the most recent month: from the end of $t-13$ to the end of $t-1$ (`lookback = 12`, `skip = 1`). Skipping the last month avoids the short-term reversal effect that is standard in the momentum literature (Jegadeesh & Titman, 1993).
 2. **Rank** all eligible stocks from best to worst.
 3. **Select.** The top 10% (winners) go long and the bottom 10% (losers) go short (`threshold = 0.1`). With 100 stocks, that is 10 stocks per leg, mirroring the decile portfolios in the paper.
-4. **Weight.** Stocks are equal-weighted within each leg: the long leg sums to +1 and the short leg to −1. The portfolio is self-financing, so this unscaled portfolio is the "winners minus losers" (WML) portfolio.
+4. **Weight.** Within each leg, each stock's weight is proportional to how far its momentum score is from the median score of all eligible stocks that month, so the strongest winners and the weakest losers get the largest positions. The long leg sums to +1 and the short leg to −1. The portfolio is self-financing, so this unscaled portfolio is the "winners minus losers" (WML) portfolio.
 5. **Forecast risk.** Volatility is forecast as the realised volatility of the WML portfolio's daily returns over the last 126 trading days (about 6 months), annualised with 252 days, using the average of squared returns as in the paper.
 6. **Scale.** All positions are multiplied by $\min(\sigma_{target}/\hat\sigma_t,\ 2)$, with a target volatility of 12% a year and a leverage cap of 2×. The portfolio scales down when momentum is turbulent and up when it is calm.
 7. **Hold.** Positions decided at the end of month $t$ are held during month $t+1$. Only information available at the end of $t$ is used.
@@ -79,8 +79,8 @@ DHR = ("The jump is the Fortive spin-off, which Yahoo adjusted wrongly. We resca
 
 RETURNS = "Simple returns, since portfolio returns are weighted sums of simple returns."
 SIGNAL = "12-month momentum, skipping the last month. Top 10% are winners, bottom 10% are losers."
-WEIGHTS = ("Equal weights, +1 long and -1 short. Weights set at the end of month t are held in month t+1, "
-           "so there is no look-ahead.")
+WEIGHTS = ("Performance-based weights (distance of each stock's momentum from the median), +1 long and -1 short. "
+           "Weights set at the end of month t are held in month t+1, so there is no look-ahead.")
 UNSCALED = "Monthly returns, plus daily returns for the volatility forecast."
 VOL_SCALING = "Scaling factor = 12% / forecast volatility (last 126 days), capped at 2."
 COSTS = ("5 bps on turnover, including trades from changes in the scaling factor. This also sets the "

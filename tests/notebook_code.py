@@ -1,4 +1,4 @@
-# Code cells of CU_Groupwork_FM.ipynb, copied verbatim (computation lines of plot cells kept;
+# Code cells of CU_Groupwork_FM.ipynb (revised: momentum-strength weights), copied verbatim (computation lines of plot cells kept;
 # only `!pip install quantstats` / `import quantstats` removed since they are unused).
 # Executed by test_engine_vs_notebook.py with yf.download and the FRED csv mocked.
 
@@ -138,9 +138,19 @@ winners = ranks.gt(n_eligible - n_leg, axis=0)
  Weights block: self-financing winners-minus-losers (WML) portfolio
  --------------------------------------------------------------------- '''
 
-long_weights = winners.astype(float).div(winners.sum(axis=1), axis=0)
-short_weights = losers.astype(float).div(losers.sum(axis=1), axis=0)
+# signal strength: distance between each stock's momentum and the median of that month
+# (positive for winners, negative for losers, even if all stocks went up or all went down)
+strength = momentum.sub(momentum.median(axis=1), axis=0).abs()
 
+# keep only the selected stocks in each leg
+long_strength = strength.where(winners, 0)
+short_strength = strength.where(losers, 0)
+
+# weight = own strength / total strength of the leg: long leg sums to +1, short leg to -1
+long_weights = long_strength.div(long_strength.sum(axis=1), axis=0)
+short_weights = short_strength.div(short_strength.sum(axis=1), axis=0)
+
+# months without a signal give 0/0 = NaN -> no position
 weights = long_weights.fillna(0) - short_weights.fillna(0)
 
 weights_held = weights.shift(1).fillna(0)
@@ -148,6 +158,8 @@ weights_held = weights.shift(1).fillna(0)
 invested = weights.abs().sum(axis=1) > 0
 net_exp = weights[invested].sum(axis=1)
 gross_exp = weights[invested].abs().sum(axis=1)
+max_long = long_weights[invested].max(axis=1)
+max_short = short_weights[invested].max(axis=1)
 
 ''' ---------------------------------------------------------------------
  Unscaled WML block: monthly and daily strategy returns
@@ -284,125 +296,72 @@ breakeven_rm = rm_gross.mean() / turnover_rm_paid.mean()
 breakeven_un = wml_gross.mean() / turnover_paid.mean()
 
 ''' ---------------------------------------------------------------------
+ Backtest function: same rule as above, used for the sensitivity tests
+ --------------------------------------------------------------------- '''
+
+def run_backtest(th=threshold, sk=skip, cost=transaction_cost):
+    """Runs the full strategy for one threshold / skip.
+    Returns monthly net total returns (risk-managed, unscaled) and the scaling factor held."""
+    # signal: momentum, ranking, winners and losers
+    mom = (prices.shift(sk) / prices.shift(sk + lookback) - 1).where(prices.notna())
+    n_el = mom.notna().sum(axis=1)
+    n_lg = np.floor(n_el * th)
+    rk = mom.rank(axis=1, method='first')
+    win, los = rk.gt(n_el - n_lg, axis=0), rk.le(n_lg, axis=0)
+
+    # weights: distance from the median, long leg +1, short leg -1
+    s = mom.sub(mom.median(axis=1), axis=0).abs()
+    w = (s.where(win, 0).div(s.where(win, 0).sum(axis=1), axis=0).fillna(0)
+         - s.where(los, 0).div(s.where(los, 0).sum(axis=1), axis=0).fillna(0))
+    w_held = w.shift(1).fillna(0)
+
+    # daily WML returns -> volatility forecast -> scaling factor
+    wd = w_held.copy(); wd.index = wd.index.to_period('M')
+    wd = wd.reindex(returns_daily.index.to_period('M')); wd.index = returns_daily.index
+    wml_d = (wd[returns_daily.columns] * returns_daily).sum(axis=1)
+    wml_d = wml_d[wd.abs().sum(axis=1) > 0]
+    vol = np.sqrt(trading_days * (wml_d**2).rolling(vol_window).mean())
+    lev = (target_vol / vol.resample('MS').last().reindex(w.index)).clip(upper=max_leverage)
+    w_rm = w.mul(lev, axis=0).fillna(0)
+
+    # transaction costs, paid the month after the trade
+    to = w.diff().abs().sum(axis=1)
+    to.loc[first_trade] = w.loc[first_trade].abs().sum()
+    to_rm = w_rm.diff().abs().sum(axis=1)
+    rm = (w_rm.shift(1).fillna(0) * returns).sum(axis=1).loc[sample] - to_rm.shift(1).loc[sample] * cost
+    un = (w_held * returns).sum(axis=1).loc[sample] - to.shift(1).loc[sample] * cost
+    return rm + rf, un + rf, lev.shift(1).loc[sample]
+
+
+def summary(r, name):
+    """Performance measures for one return series (same formulas as the Performance block)."""
+    ex = r - rf
+    cum = (1 + r).cumprod()
+    hwm = cum.cummax().clip(lower=1)
+    return {f'{name} Ann. Return': 12 * r.mean(),
+            f'{name} Ann. Vol': np.sqrt(12) * r.std(),
+            f'{name} Sharpe': 12 * ex.mean() / (np.sqrt(12) * ex.std()),
+            f'{name} Max DD': ((hwm - cum) / hwm).max(),
+            f'{name} Final Value': cum.iloc[-1]}
+
+
+# check: must give exactly the same result as the main strategy
+check_rm, _, _ = run_backtest()
+
+''' ---------------------------------------------------------------------
  Plotting Cumulative Returns across Thresholds
  --------------------------------------------------------------------- '''
 
 threshold_values = [0.05, 0.1, 0.15, 0.3]
-
-cum_returns_rm = {}
-cum_returns_un = {}
+cum_returns_rm, cum_returns_un, rows = {}, {}, []
 
 for th in threshold_values:
-    n_leg_th = np.floor(n_eligible * th)
-    losers_th = ranks.le(n_leg_th, axis=0)
-    winners_th = ranks.gt(n_eligible - n_leg_th, axis=0)
+    rm, un, _ = run_backtest(th=th)
+    cum_returns_rm[th] = pd.concat([pd.Series(1.0, index=[first_trade]), (1 + rm).cumprod()])
+    cum_returns_un[th] = pd.concat([pd.Series(1.0, index=[first_trade]), (1 + un).cumprod()])
+    rows.append({'Threshold': th, **summary(rm, 'RM'), **summary(un, 'Unscaled')})
 
-    long_w = winners_th.astype(float).div(winners_th.sum(axis=1), axis=0)
-    short_w = losers_th.astype(float).div(losers_th.sum(axis=1), axis=0)
-    weights_th = long_w.fillna(0) - short_w.fillna(0)
-    weights_held_th = weights_th.shift(1).fillna(0)
-
-    wml_th = (weights_held_th * returns).sum(axis=1)
-    wml_th = wml_th[weights_held_th.abs().sum(axis=1) > 0]
-
-    weights_by_month_th = weights_held_th.copy()
-    weights_by_month_th.index = weights_by_month_th.index.to_period('M')
-    weights_daily_th = weights_by_month_th.reindex(returns_daily.index.to_period('M'))
-    weights_daily_th.index = returns_daily.index
-    weights_daily_th = weights_daily_th[returns_daily.columns]
-    wml_daily_th = (weights_daily_th * returns_daily).sum(axis=1)
-    wml_daily_th = wml_daily_th[weights_daily_th.abs().sum(axis=1) > 0]
-
-    vol_daily_th = np.sqrt(trading_days * (wml_daily_th**2).rolling(window=vol_window).mean())
-    vol_forecast_th = vol_daily_th.resample('MS').last().reindex(weights_th.index)
-    leverage_th = (target_vol / vol_forecast_th).clip(upper=max_leverage)
-    weights_rm_th = weights_th.mul(leverage_th, axis=0).fillna(0)
-    weights_rm_held_th = weights_rm_th.shift(1).fillna(0)
-
-    turnover_th = weights_th.diff().abs().sum(axis=1)
-    turnover_rm_th = weights_rm_th.diff().abs().sum(axis=1)
-    turnover_th.loc[first_trade] = weights_th.loc[first_trade].abs().sum()
-
-    turnover_paid_th = turnover_th.shift(1).loc[sample]
-    turnover_rm_paid_th = turnover_rm_th.shift(1).loc[sample]
-
-    rm_gross_th = (weights_rm_held_th * returns).sum(axis=1).loc[sample]
-    wml_gross_th = wml_th.loc[sample]
-
-    rm_net_th = rm_gross_th - turnover_rm_paid_th * transaction_cost
-    wml_net_th = wml_gross_th - turnover_paid_th * transaction_cost
-
-    total_rm_th = rm_net_th + rf
-    total_un_th = wml_net_th + rf
-
-    cum_rm_series = pd.concat([pd.Series(1.0, index=[first_trade]), (1 + total_rm_th).cumprod()])
-    cum_un_series = pd.concat([pd.Series(1.0, index=[first_trade]), (1 + total_un_th).cumprod()])
-
-    cum_returns_rm[th] = cum_rm_series
-    cum_returns_un[th] = cum_un_series
-
-th_summary_data = []
-for th in threshold_values:
-    rm_final = cum_returns_rm[th].iloc[-1]
-    un_final = cum_returns_un[th].iloc[-1]
-
-    n_leg_th = np.floor(n_eligible * th)
-    losers_th = ranks.le(n_leg_th, axis=0)
-    winners_th = ranks.gt(n_eligible - n_leg_th, axis=0)
-    long_w = winners_th.astype(float).div(winners_th.sum(axis=1), axis=0)
-    short_w = losers_th.astype(float).div(losers_th.sum(axis=1), axis=0)
-    weights_th = long_w.fillna(0) - short_w.fillna(0)
-    weights_held_th = weights_th.shift(1).fillna(0)
-
-    wml_th = (weights_held_th * returns).sum(axis=1)
-    wml_th = wml_th[weights_held_th.abs().sum(axis=1) > 0]
-
-    weights_by_month_th = weights_held_th.copy()
-    weights_by_month_th.index = weights_by_month_th.index.to_period('M')
-    weights_daily_th = weights_by_month_th.reindex(returns_daily.index.to_period('M'))
-    weights_daily_th.index = returns_daily.index
-    weights_daily_th = weights_daily_th[returns_daily.columns]
-    wml_daily_th = (weights_daily_th * returns_daily).sum(axis=1)
-    wml_daily_th = wml_daily_th[weights_daily_th.abs().sum(axis=1) > 0]
-
-    vol_daily_th = np.sqrt(trading_days * (wml_daily_th**2).rolling(window=vol_window).mean())
-    vol_forecast_th = vol_daily_th.resample('MS').last().reindex(weights_th.index)
-    leverage_th = (target_vol / vol_forecast_th).clip(upper=max_leverage)
-    weights_rm_th = weights_th.mul(leverage_th, axis=0).fillna(0)
-    weights_rm_held_th = weights_rm_th.shift(1).fillna(0)
-
-    turnover_th = weights_th.diff().abs().sum(axis=1)
-    turnover_rm_th = weights_rm_th.diff().abs().sum(axis=1)
-    turnover_th.loc[first_trade] = weights_th.loc[first_trade].abs().sum()
-
-    turnover_paid_th = turnover_th.shift(1).loc[sample]
-    turnover_rm_paid_th = turnover_rm_th.shift(1).loc[sample]
-
-    rm_gross_th = (weights_rm_held_th * returns).sum(axis=1).loc[sample]
-    wml_gross_th = wml_th.loc[sample]
-
-    rm_net_th = rm_gross_th - turnover_rm_paid_th * transaction_cost
-    wml_net_th = wml_gross_th - turnover_paid_th * transaction_cost
-
-    total_rm_th = rm_net_th + rf
-    total_un_th = wml_net_th + rf
-
-    excess_rm_th = rm_net_th
-    excess_un_th = wml_net_th
-
-    th_summary_data.append({
-        'Threshold': th,
-        'RM Ann. Return': 12 * total_rm_th.mean(),
-        'RM Ann. Vol': np.sqrt(12) * total_rm_th.std(),
-        'RM Sharpe': (12 * excess_rm_th.mean()) / (np.sqrt(12) * excess_rm_th.std()),
-        'RM Final Value': rm_final,
-        'Unscaled Ann. Return': 12 * total_un_th.mean(),
-        'Unscaled Ann. Vol': np.sqrt(12) * total_un_th.std(),
-        'Unscaled Sharpe': (12 * excess_un_th.mean()) / (np.sqrt(12) * excess_un_th.std()),
-        'Unscaled Final Value': un_final
-    })
-
-th_sensitivity_df = pd.DataFrame(th_summary_data).set_index('Threshold')
+th_sensitivity_df = pd.DataFrame(rows).set_index('Threshold')
 
 ''' ---------------------------------------------------------------------
  Current portfolio block: positions for the month after the sample

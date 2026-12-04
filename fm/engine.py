@@ -35,6 +35,8 @@ class Result:
     weights_held: pd.DataFrame
     net_exp: pd.Series
     gross_exp: pd.Series
+    max_long: pd.Series
+    max_short: pd.Series
     # returns
     returns: pd.DataFrame
     returns_bench: pd.DataFrame
@@ -150,9 +152,17 @@ def run_backtest(md: MarketData, **overrides) -> Result:
     winners = ranks.gt(n_eligible - n_leg, axis=0)
 
     # ------------------------------------------------------------------ Weights block
-    # equal weights inside each leg: long leg sums to +1, short leg sums to -1
-    long_weights = winners.astype(float).div(winners.sum(axis=1), axis=0)
-    short_weights = losers.astype(float).div(losers.sum(axis=1), axis=0)
+    # signal strength: distance between each stock's momentum and the median of that month
+    # (positive for winners, negative for losers, even if all stocks went up or all went down)
+    strength = momentum.sub(momentum.median(axis=1), axis=0).abs()
+
+    # keep only the selected stocks in each leg
+    long_strength = strength.where(winners, 0)
+    short_strength = strength.where(losers, 0)
+
+    # weight = own strength / total strength of the leg: long leg sums to +1, short leg to -1
+    long_weights = long_strength.div(long_strength.sum(axis=1), axis=0)
+    short_weights = short_strength.div(short_strength.sum(axis=1), axis=0)
 
     # months without a signal give 0/0 = NaN -> no position
     weights = long_weights.fillna(0) - short_weights.fillna(0)
@@ -165,6 +175,9 @@ def run_backtest(md: MarketData, **overrides) -> Result:
         raise BacktestError('No positions: with these settings each leg has 0 stocks.')
     net_exp = weights[invested].sum(axis=1)
     gross_exp = weights[invested].abs().sum(axis=1)
+    # concentration: largest single position in each leg (equal weights would be 1 / n_leg)
+    max_long = long_weights[invested].max(axis=1)
+    max_short = short_weights[invested].max(axis=1)
 
     # ------------------------------------------------------------------ Unscaled WML block
     wml = (weights_held * returns).sum(axis=1)
@@ -272,7 +285,8 @@ def run_backtest(md: MarketData, **overrides) -> Result:
     return Result(
         params=p, momentum=momentum, n_eligible=n_eligible, n_leg=n_leg, winners=winners,
         losers=losers, long_weights=long_weights, short_weights=short_weights, weights=weights,
-        weights_held=weights_held, net_exp=net_exp, gross_exp=gross_exp, returns=returns,
+        weights_held=weights_held, net_exp=net_exp, gross_exp=gross_exp, max_long=max_long,
+        max_short=max_short, returns=returns,
         returns_bench=returns_bench, wml=wml, wml_daily=wml_daily, n_missing=n_missing,
         vol_daily=vol_daily, vol_forecast=vol_forecast, leverage=leverage, weights_rm=weights_rm,
         weights_rm_held=weights_rm_held, turnover=turnover, turnover_rm=turnover_rm,
@@ -301,26 +315,29 @@ def cost_sensitivity(res: Result, costs=config.COST_GRID) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------
-# Threshold sensitivity (notebook cell "Cumulative Returns for Different Thresholds")
+# Threshold sensitivity (notebook cells "Backtest function" and
+# "Cumulative Returns for Different Thresholds")
 # ---------------------------------------------------------------------------
+def summary(r: pd.Series, rf: pd.Series, name: str) -> dict:
+    """Performance measures for one return series (same formulas as the Performance block)."""
+    ex = r - rf
+    cum = (1 + r).cumprod()
+    hwm = cum.cummax().clip(lower=1)
+    return {f'{name} Ann. Return': 12 * r.mean(),
+            f'{name} Ann. Vol': np.sqrt(12) * r.std(),
+            f'{name} Sharpe': 12 * ex.mean() / (np.sqrt(12) * ex.std()),
+            f'{name} Max DD': ((hwm - cum) / hwm).max(),
+            f'{name} Final Value': cum.iloc[-1]}
+
+
 def threshold_sensitivity(md: MarketData, params: dict, thresholds=config.THRESHOLD_GRID):
     rows, cum_rm, cum_un = [], {}, {}
     for th in thresholds:
         r = run_backtest(md, **{**params, 'threshold': th, 'n_per_leg': None})
-        total_rm, total_un = r.total['Risk-managed WML'], r.total['Unscaled WML']
+        rm, un = r.total['Risk-managed WML'], r.total['Unscaled WML']
         cum_rm[th] = r.cum_plot['Risk-managed WML']
         cum_un[th] = r.cum_plot['Unscaled WML']
-        rows.append({
-            'Threshold': th,
-            'RM Ann. Return': 12 * total_rm.mean(),
-            'RM Ann. Vol': np.sqrt(12) * total_rm.std(),
-            'RM Sharpe': (12 * r.rm_net.mean()) / (np.sqrt(12) * r.rm_net.std()),
-            'RM Final Value': cum_rm[th].iloc[-1],
-            'Unscaled Ann. Return': 12 * total_un.mean(),
-            'Unscaled Ann. Vol': np.sqrt(12) * total_un.std(),
-            'Unscaled Sharpe': (12 * r.wml_net.mean()) / (np.sqrt(12) * r.wml_net.std()),
-            'Unscaled Final Value': cum_un[th].iloc[-1],
-        })
+        rows.append({'Threshold': th, **summary(rm, r.rf, 'RM'), **summary(un, r.rf, 'Unscaled')})
     return pd.DataFrame(rows).set_index('Threshold'), cum_rm, cum_un
 
 

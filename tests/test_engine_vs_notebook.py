@@ -111,9 +111,11 @@ def compare(params):
               'vol_daily', 'vol_forecast', 'leverage', 'weights_rm', 'weights_rm_held', 'turnover',
               'turnover_rm', 'turnover_paid', 'turnover_rm_paid', 'wml_gross', 'rm_gross',
               'wml_net', 'rm_net', 'rf', 'cum_rf', 'total', 'excess', 'cum', 'cum_plot', 'hwm',
-              'drawdown', 'beta', 'alpha', 'info_ratio', 'rolling_vol', 'net_exp', 'gross_exp']:
+              'drawdown', 'beta', 'alpha', 'info_ratio', 'rolling_vol', 'net_exp', 'gross_exp',
+              'max_long', 'max_short']:
         check(getattr(res, k), nb[k], k)
     check(res.metrics, nb['metrics'], 'metrics')
+    check(nb['check_rm'], res.total['Risk-managed WML'], 'notebook run_backtest == main strategy')
     assert list(res.sample) == list(nb['sample'])
     assert res.first_trade == nb['first_trade']
     assert res.n_missing == nb['n_missing']

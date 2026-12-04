@@ -379,8 +379,10 @@ with tabs[1]:
         ('Select', 'Winners go long, losers go short.',
          (f'threshold = {PARAMS["threshold"]:g}' if PARAMS['n_per_leg'] is None else f'{PARAMS["n_per_leg"]} per leg')
          + f' ({legs_n} stocks per leg)', 'Mirrors the decile portfolios in the paper.'),
-        ('Weight', 'Equal weights: long leg +1, short leg −1.', 'Net exposure 0, gross exposure 2',
-         'Self-financing: this is the winners-minus-losers (WML) portfolio.'),
+        ('Weight', 'Proportional to the distance of each stock\'s momentum from the median of that month: '
+         'long leg +1, short leg −1.', 'Net exposure 0, gross exposure 2',
+         'The strongest winners and the weakest losers get the largest positions. Self-financing: this is the '
+         'winners-minus-losers (WML) portfolio.'),
         ('Forecast risk', f'Realised volatility of daily WML returns over the last {PARAMS["vol_window"]} days.',
          f'Annualised with {PARAMS["trading_days"]} days', 'Average of squared returns, as in the paper.'),
         ('Scale', f'Multiply all positions by min({pct(PARAMS["target_vol"], 0)} / forecast, {PARAMS["max_leverage"]:.1f}).',
@@ -501,6 +503,10 @@ with tabs[3]:
     tiles([('Net exposure (min, max)', f'{num(R.net_exp.min(), 0)}, {num(R.net_exp.max(), 0)}', 'Unscaled WML'),
            ('Gross exposure (min, max)', f'{num(R.gross_exp.min(), 0)}, {num(R.gross_exp.max(), 0)}', 'Unscaled WML'),
            ('Stocks per leg (min, max)', f'{leg_min}, {leg_max}', None),
+           ('Largest long weight (average, max)', f'{num(R.max_long.mean(), 3)}, {num(R.max_long.max(), 3)}',
+            'Equal weights would be 1 / stocks per leg'),
+           ('Largest short weight (average, max)', f'{num(R.max_short.mean(), 3)}, {num(R.max_short.max(), 3)}',
+            'Equal weights would be 1 / stocks per leg'),
            ('Held stock-months with missing return', f'{R.n_missing}', 'Would count as a 0% return')])
 
     st.markdown('#### Positions over time')
@@ -513,7 +519,7 @@ with tabs[3]:
     ly, sy = engine.sector_exposure(R)
     plot(charts.sector_heatmap(ly, 'Long leg (winners): average sector weight per year', charts.SEQ_BLUE))
     plot(charts.sector_heatmap(sy, 'Short leg (losers): average sector weight per year', charts.SEQ_ORANGE))
-    st.caption('Average over the months of each year of the equally weighted legs (each leg sums to 100%).')
+    st.caption('Average over the months of each year of the leg weights (each leg sums to 100%).')
 
     st.markdown(f'#### Current portfolio: positions for {R.weights_rm.index[-1] + pd.offsets.MonthBegin(1):%B %Y}')
     cp = R.current_portfolio()
@@ -682,7 +688,7 @@ with tabs[6]:
             with b:
                 plot(charts.threshold_cum(cum_un, UN))
             st.dataframe(th_df.rename(index=lambda v: f'{v:.0%}').style.format(
-                {c: ('{:.2%}' if ('Return' in c or 'Vol' in c) else '{:.3f}') for c in th_df.columns}),
+                {c: ('{:.2%}' if ('Return' in c or 'Vol' in c or 'Max DD' in c) else '{:.3f}') for c in th_df.columns}),
                 width='stretch')
             st.caption('All other settings as in the sidebar. With 100 stocks a threshold of 10% means 10 stocks per leg.')
         except BacktestError as e:
