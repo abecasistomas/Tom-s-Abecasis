@@ -15,6 +15,6 @@ TEAM = [
     {'name': 'Manuel Lapa',    'student_no': '62420', 'photo': 'manuel_lapa.jpg',    'role': ''},
     {'name': 'Leonor Pires',   'student_no': '62407', 'photo': 'leonor_pires.jpg',   'role': ''},
     {'name': 'Tomás Abecasis', 'student_no': '62412', 'photo': 'tomas_abecasis.jpg', 'role': ''},
-    {'name': 'Name to add',    'student_no': '',      'photo': 'member_5.jpg',       'role': ''},
-    {'name': 'Name to add',    'student_no': '',      'photo': 'member_6.jpg',       'role': ''},
+    {'name': 'Guilherme Martins', 'student_no': '62389', 'photo': 'guilherme_martins.jpg', 'role': ''},
+    {'name': 'Francisca Falcão',  'student_no': '62567', 'photo': 'francisca_falcao.jpg',  'role': ''},
 ]
