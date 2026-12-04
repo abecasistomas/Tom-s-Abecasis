@@ -4,8 +4,8 @@ Companion app to our 2270 Financial Modeling group assignment. It runs the same 
 notebook (`CU_Groupwork_FM.ipynb`): a long-short momentum strategy on 100 US large caps, scaled to a
 constant volatility target (Barroso & Santa-Clara, 2015), compared with SPY and SPMO.
 
-- **Live app:** _add the Streamlit URL here_
-- **Notebook:** _add the Colab / notebook link here_
+- **Live app:** https://risk-managed-momentum.streamlit.app
+- **Source code:** https://github.com/abecasistomas/Tom-s-Abecasis
 
 ## What you can do in the app
 
@@ -66,7 +66,7 @@ after that the data are cached.
 
 ## Deploy on Streamlit Community Cloud
 
-1. Push this folder to a public GitHub repository.
+1. Push this folder to a GitHub repository.
 2. Go to [share.streamlit.io](https://share.streamlit.io), sign in with GitHub, choose **Create app**,
    pick the repository, branch `main` and main file `app.py`. Under *Advanced settings* choose Python 3.12.
 3. Deploy, then copy the app URL into `fm/team.py` (`STREAMLIT_URL`, `GITHUB_URL`), this README, the

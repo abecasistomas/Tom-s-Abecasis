@@ -7,7 +7,7 @@ If the file is missing, the app shows the member's initials instead.
 MOODLE_GROUP = 'Group name to add'
 
 # Fill these in once the app is deployed (they also appear in the sidebar)
-STREAMLIT_URL = ''
+STREAMLIT_URL = 'https://risk-managed-momentum.streamlit.app'
 GITHUB_URL = ''
 
 TEAM = [
