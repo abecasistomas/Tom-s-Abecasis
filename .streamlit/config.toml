@@ -1,0 +1,26 @@
+[theme]
+base = "light"
+primaryColor = "#2747C9"
+backgroundColor = "#F4F6FB"
+secondaryBackgroundColor = "#E9EDF7"
+textColor = "#151936"
+linkColor = "#2747C9"
+borderColor = "#D9DEEC"
+baseRadius = "10px"
+font = "Hanken Grotesk:https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap"
+headingFont = "Bricolage Grotesque:https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap"
+headingFontWeights = [800, 700, 700, 600, 600, 600]
+dataframeHeaderBackgroundColor = "#EEF1F9"
+
+[theme.sidebar]
+backgroundColor = "#151936"
+secondaryBackgroundColor = "#232850"
+textColor = "#E8EBF7"
+borderColor = "#2E3462"
+primaryColor = "#7C9BFF"
+
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false
